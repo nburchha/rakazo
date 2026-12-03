@@ -816,8 +816,12 @@ export class McpConnector implements ConnectorProvider {
         call.withApp ? call.route.appResourceUri : undefined,
         result,
         (uri) =>
-          this.withSession(assignment.server, context, (session) =>
-            session.readResource(uri, { signal: context.signal }),
+          this.withSession(
+            assignment.server,
+            context,
+            (session) => session.readResource(uri, { signal: context.signal }),
+            // Not a tool request, so it carries the session id in either mode.
+            { sendsSessionId: true },
           ),
         secrets,
       );
@@ -1046,7 +1050,7 @@ export class McpConnector implements ConnectorProvider {
     server: McpServer,
     context: AdapterContext,
     use: (session: McpSession) => Promise<T>,
-    options?: { recordHealth?: boolean },
+    options: { recordHealth?: boolean; sendsSessionId?: boolean } = {},
   ): Promise<T> {
     const sessionKey = this.sessionKey(server, context);
     let retriedRotation = false;
@@ -1090,7 +1094,8 @@ export class McpConnector implements ConnectorProvider {
         return await use(session);
       } catch (error) {
         context.signal.throwIfAborted();
-        if (retriedSessionLoss || session.requestMode || !isMcpSessionGoneError(error)) throw error;
+        const hadSession = options.sendsSessionId === true || !session.requestMode;
+        if (retriedSessionLoss || !hadSession || !isMcpSessionGoneError(error)) throw error;
         retriedSessionLoss = true;
         // Stop reusing the expired session immediately, but let its other requests
         // receive their own responses before closing the shared SDK client.
